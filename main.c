@@ -1,16 +1,24 @@
 
 void sendToScreen(char str[]);
-void sendNumberToScreen(int intToSend);
+void sendNumberToScreen(unsigned long intToSend);
 void putc(char charToSend);
 void panic(char panicString[]);
+void trapEntry();
+unsigned long readMcause();
+unsigned long readMepc();
+void writeMepc(unsigned long value);
+void writeMtvec(unsigned long value);
+
 
 void kmain() {
     char strToSend[] = "hello tinyOS user\n";
-    char panicString[] = "We are in panic!\n";
+    // char panicString[] = "We are in panic!\n";
     int intToSend1 = 255;
     int intToSend2 = 1000;
     int intToSend3 = 0;
     int intToSend4 = 7;
+    unsigned long trapHandlerLoc;
+
     sendToScreen(strToSend);
     putc('\n');
     sendNumberToScreen(intToSend1);
@@ -21,7 +29,20 @@ void kmain() {
     putc('\n');
     sendNumberToScreen(intToSend4);
     putc('\n');
-    panic(panicString);
+    // panic(panicString);
+
+    // providing address of trapEntry to Mtvec
+    trapHandlerLoc = (unsigned long) trapEntry;
+    writeMtvec(trapHandlerLoc);
+
+    /* Using ecall, compiler puts machine instructions for 
+     ecall here. At runtime, kmain reaches ecall instructions
+     and traps into priviliged level.
+    */
+    asm volatile ("ecall");
+
+    sendToScreen("Back from trap, hurray!");
+
 }
 
 
@@ -33,7 +54,7 @@ void sendToScreen(char str[]) {
     }
 }
 
-void sendNumberToScreen(int intToSend) {
+void sendNumberToScreen(unsigned long intToSend) {
 
     int peelOff = 1;
     int stack[20];
@@ -93,3 +114,45 @@ void panic(char panicString[]) {
     }
 }
 
+unsigned long readMcause() {
+    unsigned long value;
+    asm volatile("csrr %0, mcause" : "=r"(value));
+    return value;
+}
+
+void writeMtvec(unsigned long value) {
+    asm volatile("csrw mtvec, %0" : : "r"(value));
+}
+
+unsigned long readMepc() {
+    unsigned long value;
+    asm volatile("csrr %0, mepc" : "=r"(value));
+    return value;
+}
+
+void writeMepc(unsigned long value) {
+    asm volatile("csrw mepc, %0" : : "r"(value));
+}
+
+void trapHandler() {
+    unsigned long mCause;
+    unsigned long mepc;
+
+    mCause = readMcause();
+    sendToScreen("Trap caused by: ");
+    sendNumberToScreen(mCause);
+    putc('\n');
+
+    mepc = readMepc();
+    sendToScreen("Value of mepc is: ");
+    sendNumberToScreen(mepc);
+    putc('\n');
+
+    if (mCause == 0xB) {
+        mepc = mepc + 0x4;
+        writeMepc(mepc);
+    } else {
+        panic("We are in panic");
+    }
+
+}
