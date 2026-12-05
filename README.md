@@ -13,7 +13,7 @@ Bare-metal boot on QEMU's RISC-V virt machine, no firmware
 - sendNumberToScreen: print an integer in decimal
 - panic: print an error message and halt
 
-### M2: Trap handling
+## M2: Trap handling
 
 tinyOS catches a trap, reports why and where it happened, and returns to the interrupted code.
 
@@ -27,3 +27,23 @@ Output:
     Trap caused by: 11
     Value of mepc is: 2147483912
     Back from trap, hurray!
+
+## M3: Add timer interrupts
+
+Set the CLINT alarm (mtimecmp) one second ahead, enable
+timer interrupts in mie and globally in mstatus, and handle
+the timer cause in trapHandler by printing a tick and
+setting the next alarm. panic now disables interrupts first.
+
+
+## Hexadecimal
+
+
+bit 0 -> 2^0 -> 1   = 0x01
+bit 1 -> 2^1 -> 2   = 0x02
+bit 2 -> 2^2 -> 4   = 0x04
+bit 3 -> 2^3 -> 8   = 0x08
+bit 4 -> 2^4 -> 16   = 0x10
+bit 5 -> 2^5 -> 32   = 0x20
+bit 6 -> 2^6 -> 64   = 0x40
+bit 7 -> 2^7 -> 128   = 0x80

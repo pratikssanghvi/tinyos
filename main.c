@@ -6,8 +6,14 @@ void panic(char panicString[]);
 void trapEntry();
 unsigned long readMcause();
 unsigned long readMepc();
+unsigned long readMstatus();
+unsigned long readMie();
 void writeMepc(unsigned long value);
 void writeMtvec(unsigned long value);
+void writeMstatus(unsigned long value);
+void writeMie(unsigned long value);
+unsigned long tickCount = 0;
+void setNextAlarm();
 
 
 void kmain() {
@@ -42,6 +48,30 @@ void kmain() {
     asm volatile ("ecall");
 
     sendToScreen("Back from trap, hurray!");
+
+    // Set Timer and Alarm
+    setNextAlarm();
+
+    /* Read mie register, turn ON timer interrupt bit
+     and then write mie register back
+    */
+
+    unsigned long mie = readMie();
+    mie = mie | 0x80;
+    writeMie(mie);
+
+
+
+    /* Read mstatus register, turn ON general interrupt bit
+     and then write mstatus register back    
+    */
+    unsigned long mstatus = readMstatus();
+    mstatus = mstatus | 0x08;
+    writeMstatus(mstatus);
+
+    // Loop forever (temp)
+
+    while(1) {}
 
 }
 
@@ -106,12 +136,56 @@ void putc(char charToSend) {
 
 void panic(char panicString[]) {
 
+    /* Read mstatus register, turn OFF general interrupt bit
+     and then write mstatus register back
+    */
+    unsigned long mstatus = readMstatus();
+    mstatus = mstatus & ~0x08;
+    writeMstatus(mstatus);
+
+
     sendToScreen("panic: ");
     sendToScreen(panicString);
 
     while(1) {
 
     }
+}
+
+
+void trapHandler() {
+    unsigned long mCause;
+    unsigned long mepc;
+
+    mCause = readMcause();
+    sendToScreen("Trap caused by: ");
+    sendNumberToScreen(mCause);
+    putc('\n');
+
+    if (mCause == 0xB) {
+
+        mepc = readMepc();
+        sendToScreen("Value of mepc is: ");
+        sendNumberToScreen(mepc);
+        putc('\n');
+
+        mepc = mepc + 0x4;
+        writeMepc(mepc);
+
+    } else if(mCause == 0x8000000000000007) {
+
+        sendToScreen("tick ");
+        tickCount = tickCount + 1;
+        sendNumberToScreen(tickCount);
+        sendToScreen(" ");
+
+        setNextAlarm();
+
+    } else {
+        panic("We are in panic");
+    }
+
+
 }
 
 unsigned long readMcause() {
@@ -134,25 +208,31 @@ void writeMepc(unsigned long value) {
     asm volatile("csrw mepc, %0" : : "r"(value));
 }
 
-void trapHandler() {
-    unsigned long mCause;
-    unsigned long mepc;
+unsigned long readMstatus() {
+    unsigned long value;
+    asm volatile("csrr %0, mstatus" : "=r"(value));
+    return value;
+}
 
-    mCause = readMcause();
-    sendToScreen("Trap caused by: ");
-    sendNumberToScreen(mCause);
-    putc('\n');
+unsigned long readMie() {
+    unsigned long value;
+    asm volatile("csrr %0, mie" : "=r"(value));
+    return value;
+}
 
-    mepc = readMepc();
-    sendToScreen("Value of mepc is: ");
-    sendNumberToScreen(mepc);
-    putc('\n');
+void writeMstatus(unsigned long value) {
+    asm volatile("csrw mstatus, %0" : : "r"(value));
+}
 
-    if (mCause == 0xB) {
-        mepc = mepc + 0x4;
-        writeMepc(mepc);
-    } else {
-        panic("We are in panic");
-    }
+void writeMie(unsigned long value) {
+    asm volatile("csrw mie, %0" : : "r"(value));
+}
 
+void setNextAlarm() {
+
+    volatile unsigned long *mtime = (volatile unsigned 
+                                            long *) 0x0200BFF8;
+    volatile unsigned long *mtimecmp = (volatile unsigned 
+                                            long *) 0x02004000;
+    *mtimecmp = *mtime + 0x989680;
 }
