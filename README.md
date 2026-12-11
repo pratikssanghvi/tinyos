@@ -35,6 +35,13 @@ timer interrupts in mie and globally in mstatus, and handle
 the timer cause in trapHandler by printing a tick and
 setting the next alarm. panic now disables interrupts first.
 
+## M4: Add UART Interrupt Chain
+
+TinyOS echos what ever you type in terminal using interrupts while kmain loops forever.
+
+Setup(uartInterruptInit):Turn ON UART's data ready interrupt enable (IER bit 0). In Platform Level Interrupt Controller(PLIC), set UART's (source 10) priority above 0, and enable forwarding source 10 from PLIC to CPU(hart 0, machine mode). Lastly, in mie CSR, enable machine external interrupts (bit 11).
+
+On each key press, the trap handler sees the cause 11 (external interrupt), claims the interrupt from the PLIC (by reading from PLIC's claim/complete register), reads the byte from UART's data register, echoes it (Enter's '\r' is echoed as '\r\n') and writes claim ID back to PLIC's claim/complete register to complete the interrupt. Till the time claim ID is not written back, the interrupt in PLIC for source 10 shows as 'in service' and will not forward other interrupt/key presses to cpu.
 
 ## Hexadecimal
 
@@ -47,3 +54,14 @@ bit 4 -> 2^4 -> 16   = 0x10
 bit 5 -> 2^5 -> 32   = 0x20
 bit 6 -> 2^6 -> 64   = 0x40
 bit 7 -> 2^7 -> 128   = 0x80
+
+
+## Documentation Types
+
+For CPU architecture | RISC-V Privileged spec OR ARM Architecture Reference Manual
+
+Interrupt Controller | PLIC spec OR GIC spec
+
+Board map -> what is at which address | Device tree OR BCM2711 peripherals doc + device tree
+
+Each device's registers and bits | 16550 UART datasheet OR PL011 UART datasheet

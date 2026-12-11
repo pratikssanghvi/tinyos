@@ -14,6 +14,7 @@ void writeMstatus(unsigned long value);
 void writeMie(unsigned long value);
 unsigned long tickCount = 0;
 void setNextAlarm();
+void uartInterruptInit();
 
 
 void kmain() {
@@ -48,6 +49,7 @@ void kmain() {
     asm volatile ("ecall");
 
     sendToScreen("Back from trap, hurray!");
+    putc('\n');
 
     // Set Timer and Alarm
     setNextAlarm();
@@ -68,6 +70,16 @@ void kmain() {
     unsigned long mstatus = readMstatus();
     mstatus = mstatus | 0x08;
     writeMstatus(mstatus);
+
+    /*
+       m4: Set up interrupt chain for UART (keyboard & screen).
+       First, turn on UART data ready interrupt. Second in 
+       PLIC, enable forward interrupt from PLIC to cpu (hart 0) for UART, 
+       then increase priority for UART device line 10. Last,
+       Enable interrupts from PLIC to cpu.
+    */
+   uartInterruptInit();
+
 
     // Loop forever (temp)
 
@@ -158,9 +170,11 @@ void trapHandler() {
     unsigned long mepc;
 
     mCause = readMcause();
+    /*
     sendToScreen("Trap caused by: ");
     sendNumberToScreen(mCause);
     putc('\n');
+    */
 
     if (mCause == 0xB) {
 
@@ -174,17 +188,91 @@ void trapHandler() {
 
     } else if(mCause == 0x8000000000000007) {
 
+        /*
         sendToScreen("tick ");
         tickCount = tickCount + 1;
         sendNumberToScreen(tickCount);
         sendToScreen(" ");
+        */
 
         setNextAlarm();
 
+    } else if (mCause == 0x800000000000000B) {
+        // machine external interrupt (key presses from keyboard)
+
+        // find the source that caused the interrupt, i.e. claim 
+        // written by cpu back to PLIC's claim/complete register
+        // claim/complete register is offset at 0x200000
+        // context 0 is at 0x200004
+        volatile unsigned int *fetchUartClaim = 
+                                (volatile unsigned int *) 0xc200004;
+        unsigned int fetchedUartClaim = *fetchUartClaim;
+        
+        // read data register from UART and send to screen
+        volatile unsigned char *keyPress = 
+                                (volatile unsigned char *) 0x10000000;
+        char keyPressChar = *keyPress;
+        if (keyPressChar == '\r') {
+            keyPressChar = '\r\n';
+        }
+        putc(keyPressChar);
+
+        // complete the chain by writing the PLIC source ID back. This
+        // changes the status of the interrupt request from that source as
+        // in service to complete. Only then the next interrupt can 
+        // be sent to cpu from plic
+        *fetchUartClaim = fetchedUartClaim;
+
     } else {
+        sendToScreen("Trap caused by: ");
+        sendNumberToScreen(mCause);
+        putc('\n');
         panic("We are in panic");
+        putc('\n');
     }
 
+
+}
+
+void uartInterruptInit() {
+
+    /* Create a pointer for UART's Interrupt Enable Register's 
+        Data Ready bit and turn it ON. Char because, char is 1 byte.
+    */
+    volatile unsigned char *ierDataReadyInterrupt = 
+                                (volatile unsigned char *) 0x10000001;
+    
+    *ierDataReadyInterrupt = *ierDataReadyInterrupt | 0x01;
+
+    /* PLIC: Platform level Interrupt Controller: Enable forwarding 
+        UART's interrupt to CPU and assign it priority greater than 0.
+        Base address of PLIC from device tree: 0xc000000
+        Base address of Interrupt Source Priority in PLIC's memory
+        map region is fixed at 0x000000 from PLIC specsheet
+        UART is source 10 in PLIC
+        For details on precise bit for context 0, source 10: https://docs.riscv.org/reference/plic/v1.0.0/plic-priority.html
+    */
+
+    volatile unsigned int *uartPlicPriority = 
+                            (volatile unsigned int *) 0xc000028;
+    *uartPlicPriority = *uartPlicPriority | 0x01;
+
+    // To enable forwarding UART's interrupt to cpu
+
+    volatile unsigned int *uartPlicInterruptForward = 
+                            (volatile unsigned int *) 0xc002000;
+    
+    *uartPlicInterruptForward = *uartPlicInterruptForward | 0x400;
+    
+
+
+    /* Read mie register, turn ON machine external interrupt bit
+      and write mie register back
+     */
+
+    unsigned long mie2 = readMie();
+    mie2 = mie2 | 0x800;
+    writeMie(mie2);
 
 }
 
