@@ -4,6 +4,7 @@ void sendNumberToScreen(unsigned long intToSend);
 void putc(char charToSend);
 void panic(char panicString[]);
 void trapEntry();
+//void trapHandler(struct trapFrame *frame);
 unsigned long readMcause();
 unsigned long readMepc();
 unsigned long readMstatus();
@@ -16,6 +17,40 @@ unsigned long tickCount = 0;
 void setNextAlarm();
 void uartInterruptInit();
 
+struct trapFrame {
+    unsigned long ra;
+    unsigned long sp;
+    unsigned long gp;
+    unsigned long tp;
+    unsigned long t0;
+    unsigned long t1;
+    unsigned long t2;
+    unsigned long s0;
+    unsigned long s1;
+    unsigned long a0;
+    unsigned long a1;
+    unsigned long a2;
+    unsigned long a3;
+    unsigned long a4;
+    unsigned long a5;
+    unsigned long a6;
+    unsigned long a7;
+    unsigned long s2;
+    unsigned long s3;
+    unsigned long s4;
+    unsigned long s5;
+    unsigned long s6;
+    unsigned long s7;
+    unsigned long s8;
+    unsigned long s9;
+    unsigned long s10;
+    unsigned long s11;
+    unsigned long t3;
+    unsigned long t4;
+    unsigned long t5;
+    unsigned long t6;
+    unsigned long mepc;
+};
 
 void kmain() {
     char strToSend[] = "hello tinyOS user\n";
@@ -25,6 +60,7 @@ void kmain() {
     int intToSend3 = 0;
     int intToSend4 = 7;
     unsigned long trapHandlerLoc;
+    unsigned int returned_a7;
 
     sendToScreen(strToSend);
     putc('\n');
@@ -46,9 +82,17 @@ void kmain() {
      ecall here. At runtime, kmain reaches ecall instructions
      and traps into priviliged level.
     */
-    asm volatile ("ecall");
+    sendToScreen("Trapping by ecall now..");
+    putc('\n');
+    asm volatile ("li a7, 42\n ecall");
 
     sendToScreen("Back from trap, hurray!");
+    putc('\n');
+
+    asm volatile("mv %0, a7" : "=r" (returned_a7));
+    // print the value updated from trap handler of a7
+    sendToScreen("a7 value after trap is: ");
+    sendNumberToScreen(returned_a7);
     putc('\n');
 
     // Set Timer and Alarm
@@ -165,7 +209,7 @@ void panic(char panicString[]) {
 }
 
 
-void trapHandler() {
+void trapHandler(struct trapFrame *frame) {
     unsigned long mCause;
     unsigned long mepc;
 
@@ -177,14 +221,25 @@ void trapHandler() {
     */
 
     if (mCause == 0xB) {
+        // ecall case
 
-        mepc = readMepc();
+        mepc = frame->mepc;
         sendToScreen("Value of mepc is: ");
         sendNumberToScreen(mepc);
         putc('\n');
 
-        mepc = mepc + 0x4;
-        writeMepc(mepc);
+        frame->mepc += 4;
+
+        // test 5a milestone by accessing a7 via trap frame and then
+        // updating it to be printed after returning from trap in kmain
+        unsigned long a7 = frame->a7;
+        sendToScreen("The first a7 value is: ");
+        sendNumberToScreen(a7);
+        putc('\n');
+
+        // now updating a7
+        frame->a7 = 50;
+
 
     } else if(mCause == 0x8000000000000007) {
 
@@ -213,9 +268,12 @@ void trapHandler() {
                                 (volatile unsigned char *) 0x10000000;
         char keyPressChar = *keyPress;
         if (keyPressChar == '\r') {
-            keyPressChar = '\r\n';
+            putc('\r');
+            putc('\n');
+        } else {
+            putc(keyPressChar);
         }
-        putc(keyPressChar);
+
 
         // complete the chain by writing the PLIC source ID back. This
         // changes the status of the interrupt request from that source as

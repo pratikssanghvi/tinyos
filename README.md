@@ -43,6 +43,16 @@ Setup(uartInterruptInit):Turn ON UART's data ready interrupt enable (IER bit 0).
 
 On each key press, the trap handler sees the cause 11 (external interrupt), claims the interrupt from the PLIC (by reading from PLIC's claim/complete register), reads the byte from UART's data register, echoes it (Enter's '\r' is echoed as '\r\n') and writes claim ID back to PLIC's claim/complete register to complete the interrupt. Till the time claim ID is not written back, the interrupt in PLIC for source 10 shows as 'in service' and will not forward other interrupt/key presses to cpu.
 
+
+## M5:
+
+### M5a: The Trap Path
+Saving and Restoring a program (The Trap Frame)
+
+Update the trap process where the trap.S now saves all the CPU registers (x1-x31) plus mepc in a fixed 256-byte frame, and passes the address to the trapHandler. Through the struct frame, then handler can read and update any register. Trap.S restores them from the frame before `mret`, so changes take effect when the program resumes. Tested by passing a value in a7 through `ecall` and changing it in the handler .
+
+Aside: Enter now echoes as "\r\n" (2 charcters sent separately)
+
 ## Hexadecimal
 
 
